@@ -1,0 +1,48 @@
+# The keyhold hub with its two faces:
+#
+#   - sync for your machines, on a private mesh only (Tailscale / Headscale):
+#     the port is published on the mesh address of this server and nowhere else;
+#   - the form where you give the value of a new key from your phone, on a
+#     public name through Traefik. ONLY the paths under /give are routed there.
+#     The sync API is never reachable from the internet.
+#
+#   KEYHOLD_HUB_BIND      the mesh address of this server, e.g. 100.64.0.10
+#   KEYHOLD_FORM_HOST     the public name of the form, e.g. keys.example.com
+#   TRAEFIK_NETWORK       the docker network Traefik watches, e.g. proxy
+#   TRAEFIK_ENTRYPOINT    its https entry point (default: websecure)
+#   TRAEFIK_CERTRESOLVER  its certificate resolver, e.g. letsencrypt
+#
+# Put those in a .env next to this file, then:
+#   docker compose -f docker-compose.form.yml up -d --build
+# Machines sync at   http://<KEYHOLD_HUB_BIND>:8787
+# The form is at     https://<KEYHOLD_FORM_HOST>/give   (keyhold form <that address>)
+
+services:
+  keyhold-hub:
+    build: .
+    restart: unless-stopped
+    environment:
+      KEYHOLD_HUB_TOKEN: ${KEYHOLD_HUB_TOKEN:-}
+    ports:
+      - "${KEYHOLD_HUB_BIND:?set KEYHOLD_HUB_BIND to the mesh address of this server}:8787:8787"
+    volumes:
+      - keyhold-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [default, proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:?set TRAEFIK_NETWORK}
+      - traefik.http.routers.keyhold-form.rule=Host(`${KEYHOLD_FORM_HOST:?set KEYHOLD_FORM_HOST}`) && PathPrefix(`/give/`)
+      - traefik.http.routers.keyhold-form.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.keyhold-form.tls.certresolver=${TRAEFIK_CERTRESOLVER:?set TRAEFIK_CERTRESOLVER}
+      - traefik.http.services.keyhold-form.loadbalancer.server.port=8787
+
+volumes:
+  keyhold-data:
+
+networks:
+  proxy:
+    name: ${TRAEFIK_NETWORK:?set TRAEFIK_NETWORK}
+    external: true

@@ -1,0 +1,33 @@
+# The keyhold hub: one small container that stores sealed vaults.
+#
+#   KEYHOLD_HUB_TOKEN   needed once per vault, when a first device puts it on the hub
+#   KEYHOLD_HUB_HOST    the name Traefik answers on, e.g. keys.example.com
+#
+# Copy to your server next to a .env holding those two, then: docker compose up -d
+# The hub never needs to reach anything, so it sits on the proxy network only.
+
+services:
+  keyhold-hub:
+    build: .
+    restart: unless-stopped
+    environment:
+      KEYHOLD_HUB_TOKEN: ${KEYHOLD_HUB_TOKEN:?set KEYHOLD_HUB_TOKEN}
+    volumes:
+      - keyhold-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.keyhold.rule=Host(`${KEYHOLD_HUB_HOST:?set KEYHOLD_HUB_HOST}`)
+      - traefik.http.routers.keyhold.entrypoints=websecure
+      - traefik.http.routers.keyhold.tls=true
+      - traefik.http.services.keyhold.loadbalancer.server.port=8787
+
+volumes:
+  keyhold-data:
+
+networks:
+  proxy:
+    external: true
