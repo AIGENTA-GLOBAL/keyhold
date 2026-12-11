@@ -79,3 +79,19 @@ test('the third answer exists only for a question that offered it', () => {
   assert.deepStrictEqual(ask.readPress(cfg, id, nonce, press('a')), { denied: true });
   assert.deepStrictEqual(ask.readPress(cfg, id, nonce, press('a', '999'), true), { denied: true });
 });
+
+// A question on the operator's screen does not close itself (decided 2026-12-11).
+test('a window marked forever is told to wait, and is not ended by the clock', async () => {
+  const u = require('../lib/unlock.js');
+  const fsx = require('node:fs'); const osx = require('node:os'); const pathx = require('node:path');
+  assert.deepStrictEqual(u.script({ desc: 'x', confirm: true, forever: true, timeoutMs: 50 }),
+    ['SETTITLE keyhold', 'SETDESC x', 'SETTIMEOUT 2000000', 'SETOK Allow', 'SETCANCEL Refuse', 'CONFIRM']);
+  // A stand-in window that answers yes only after a while: longer than timeoutMs.
+  const dir = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'kh-win-'));
+  const bin = pathx.join(dir, 'slow-window');
+  fsx.writeFileSync(bin, '#!/bin/sh\necho "OK ready"\nwhile read line; do\n  case "$line" in\n    CONFIRM) sleep 0.4; echo OK;;\n    BYE) exit 0;;\n    *) echo OK;;\n  esac\ndone\n', { mode: 0o755 });
+  try {
+    assert.strictEqual(await u.askPin(bin, { desc: 'x', confirm: true, forever: true, timeoutMs: 50 }), '');
+    assert.strictEqual(await u.askPin(bin, { desc: 'x', confirm: true, timeoutMs: 50 }), undefined);
+  } finally { fsx.rmSync(dir, { recursive: true }); }
+});
