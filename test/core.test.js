@@ -177,6 +177,36 @@ test('the passphrase window: what is said to pinentry, and when there is none', 
   assert.strictEqual(u.script({ desc: 'x', error: 'Wrong passphrase' })[3], 'SETERROR Wrong passphrase');
   assert.strictEqual(u.unesc('p%25ss%0Aw%C3%A9'), 'p%ss\nwé');
   if (process.platform !== 'darwin') assert.deepStrictEqual(u.pinentries({}), [], 'no display, no window');
+  // what a reload hands to the new holder: the session's own variables, nothing else, and nothing odd
+  assert.deepStrictEqual(u.sessionOf({ WAYLAND_DISPLAY: 'wayland-1', XDG_RUNTIME_DIR: '/run/user/1000', PATH: '/tmp/x', LD_PRELOAD: '/tmp/x.so', DISPLAY: ':0\nX' }),
+    { WAYLAND_DISPLAY: 'wayland-1', XDG_RUNTIME_DIR: '/run/user/1000' });
+  if (process.platform !== 'darwin') assert.deepStrictEqual(u.sessionOf({ XDG_RUNTIME_DIR: '/run/user/1000' }), {}, 'no display, nothing to hand over');
+});
+
+test('a question too long for a window is shortened or refused out loud, never sent to a window that will not open', async () => {
+  const u = require('../lib/unlock.js');
+  const { askText } = require('../lib/daemon.js');
+  // length is counted as it travels: two bytes a Greek letter, three a line break
+  assert.strictEqual(u.descBytes('αβγ\nab'), 6 + 3 + 2);
+  const greek = 'Το κλειδί χρειάζεται για να περάσει η εφαρμογή σε πραγματικές πληρωμές. '.repeat(8);
+  const short = u.cut(greek, 200);
+  assert.ok(u.descBytes(short) <= 200 && short.endsWith('[...]') && greek.startsWith(short.slice(0, 40)));
+  assert.strictEqual(u.cut('fits', 200), 'fits');
+  assert.ok(!/\uFFFD/.test(u.cut('🙂'.repeat(100), 50)), 'never cut inside a character');
+  // the request that never reached the screen: long words of the agent around a grant
+  const item = { name: 'A_LIVE_KEY', note: greek, why: greek, project: 'shop', env: 'prod', dest: ['api.example.com'],
+    install: ['api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/shop/secrets', 'api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/admin/secrets'] };
+  const text = askText(item, false);
+  assert.ok(u.descBytes(text) <= u.DESC_MAX, 'fits in one line of the window');
+  for (const must of ['A_LIVE_KEY', 'api.example.com', 'shop', 'admin', 'Paste the value']) assert.ok(text.includes(must), must + ' is still shown');
+  assert.ok(text.includes('The agent says: Το κλειδί') && text.includes('[...]'));
+  // in the chat nothing is cut
+  assert.ok(askText(Object.assign({ remote: true }, item), false).includes(greek.trim()));
+  // places that cannot fit are not cut: the window is refused, with the reason
+  const many = Object.assign({}, item, { dest: Array.from({ length: 40 }, (_, i) => 'service-number-' + i + '.example.com') });
+  const w = await u.askWindow({ desc: askText(many, false), prompt: 'Value:' });
+  assert.strictEqual(w.shown, false);
+  assert.match(w.why, /too long to show in a window/);
 });
 
 test('which window is tried first: off GNOME the GNOME one goes last, on GNOME it keeps its place', () => {

@@ -277,7 +277,7 @@ const cmds = {
   // new code. No passphrase, and if the new code does not start the old one
   // keeps serving.
   async reload() {
-    const r = await ask({ op: 'reload' }, 20000);
+    const r = await ask({ op: 'reload', session: unlock.sessionOf(process.env) }, 20000);
     if (r.locked) die('the vault is locked: it will start on the current code when it is next opened');
     if (!r.ok) die(r.error === 'unknown request' ? 'this holder is from before reload existed: keyhold lock, then open it once more' : r.error);
     console.log('reloaded: now running the code on disk (' + r.code + '), ' + r.keys + ' keys');
