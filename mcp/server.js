@@ -141,7 +141,11 @@ async function runTool(name, a) {
   if (!req) return { ok: false, error: 'no such tool' };
   let r = await ask(req);
   if (r.locked && vault.exists()) {
-    const opened = await unlockByWindow(name === 'key_http' ? 'an agent wants to use ' + String((a || {}).key || 'a key') : 'an agent asked for the key list');
+    // The passphrase window stays on the operator's screen until they answer. This call does not
+    // wait that long: after about a minute the agent is told so, and the vault opens when they type.
+    const window = unlockByWindow(name === 'key_http' ? 'an agent wants to use ' + String((a || {}).key || 'a key') : 'an agent asked for the key list');
+    window.catch(() => {});
+    const opened = await Promise.race([window, new Promise((res) => { setTimeout(() => res({ ok: false, locked: true, waiting: true, error: 'the passphrase window is on the operator\'s screen and stays there until they answer. Tell them you are waiting, and try again after they have typed it.' }), 70000).unref(); })]);
     if (!opened.ok) return opened;
     r = await ask(req);
   }
