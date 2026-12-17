@@ -20,7 +20,7 @@ Read `README.md` for what keyhold is. `server/README.md` covers the hub.
 
 ## If you are changing keyhold
 
-Setup: Node 22+. No `npm install` is needed, because the project has no
+Setup: Node 24.7+ (ML-KEM in `node:crypto`). No `npm install` is needed, because the project has no
 dependencies.
 
 ```

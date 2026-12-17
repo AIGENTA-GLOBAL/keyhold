@@ -177,7 +177,10 @@ function route(method, pathname, headers, bodyText, req) {
     if (!/^[0-9a-f]{8}$/.test(j.id) || typeof j.pub !== 'string' || typeof j.sign !== 'string' || j.pub.length > 200 || j.sign.length > 200) return [400, { error: 'bad join' }];
     const joins = liveJoins(rec).filter((x) => x.id !== j.id);
     if (joins.length >= 5) return [429, { error: 'too many waiting' }];
-    joins.push({ id: j.id, name: String(j.name || '').slice(0, 64), pub: j.pub, sign: j.sign, at: Date.now() });
+    // A machine's ML-KEM key and its signature are passed along as they came,
+    // when they look like what they say; the machine that approves checks them.
+    const kem = typeof j.kem === 'string' && j.kem.length <= 2400 && typeof j.kemSig === 'string' && j.kemSig.length <= 200 ? { kem: j.kem, kemSig: j.kemSig } : {};
+    joins.push(Object.assign({ id: j.id, name: String(j.name || '').slice(0, 64), pub: j.pub, sign: j.sign, at: Date.now() }, kem));
     rec.joins = joins; save(id, rec);
     return [202, { waiting: true }];
   }

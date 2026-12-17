@@ -9,7 +9,7 @@ names a key and a request. keyhold attaches the key, sends the request and
 returns the answer with every stored value masked. The value never enters the
 agent's context, its commands or its files.
 
-Node 22 or newer, no dependencies. Developed on Linux; macOS is supported
+Node 24.7 or newer (for ML-KEM in `node:crypto`), no dependencies. Developed on Linux; macOS is supported
 through `pinentry-mac` and is less tested.
 
 ## How it holds
@@ -25,9 +25,14 @@ through `pinentry-mac` and is less tested.
   environment". A value leaves the vault only inside a request that keyhold
   builds itself.
 - **Nothing from the OS keychain.** There is one vault key. It is wrapped to
-  each device (X25519), and the device key is wrapped by the passphrase
-  (scrypt). The vault file holds only ciphertext and public keys, so you can
-  copy it anywhere.
+  each device with X25519 and ML-KEM-768 together, so a copy of the hub taken
+  today stays closed even to someone who later breaks X25519 (a quantum
+  computer could). The device keys are wrapped by the passphrase (scrypt). The
+  vault file holds only ciphertext and public keys, so you can copy it anywhere.
+  A vault from before ML-KEM moves over with `keyhold rotate`: a new vault key,
+  every value sealed again and checked byte for byte, wrapped to every machine
+  with both. Each machine needs the new code and one unlock with its
+  passphrase first, and a hub needs the new code before a machine can join.
 - **One process holds the key.** The holder (`lib/daemon.js`) gets the vault key
   at unlock, keeps it in memory only, and answers on a socket that only your
   user can reach.

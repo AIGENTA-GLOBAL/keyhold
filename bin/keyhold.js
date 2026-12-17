@@ -55,6 +55,10 @@ const HELP = `keyhold: keys an agent can use and never read
   keyhold approve [CODE]           let a waiting machine in
   keyhold devices | sync
   keyhold forget DEVICE_ID         take a machine out of the vault
+  keyhold rotate                   a new vault key: every value sealed again and
+                                   checked, the key wrapped to every machine with
+                                   X25519 and ML-KEM (each machine needs this code
+                                   and one unlock with its passphrase first)
   keyhold memory [COMMAND...|off]  tell a memory system about every key and
                                    every turn of its life (never a value)
   keyhold ask [telegram KEY CHAT APPROVER... | off]
@@ -120,16 +124,19 @@ async function startHolder(secret) {
   catch (e) { die(e.message); }
 }
 
+// A new vault is sealed with X25519 and ML-KEM together from its first key.
 async function makeVault(pass) {
-  const dev = kc.newDevice();
+  const dev = kc.newDevice(); const kem = kc.newKem();
   const key = kc.newVaultKey();
   const id = c.randomBytes(4).toString('hex');
   const v = vault.emptyVault(key);
   v.id = c.randomBytes(16).toString('hex');
-  v.devices[id] = { name: os.hostname(), pub: dev.pub, wrap: kc.wrapToDevice(dev.pub, key), added: new Date().toISOString() };
-  vault.saveDevice({ v: 1, id, pub: dev.pub, locked: kc.lockDevice(pass, dev.priv) });
+  const at = new Date().toISOString();
+  v.devices[id] = { name: os.hostname(), pub: dev.pub, kem: kem.pub, wrap: kc.wrapToDevice(dev.pub, key, kem.pub), added: at, changed: at };
+  v.devices[id].tag = vault.deviceTag(key, id, v.devices[id]);
+  vault.saveDevice({ v: 1, id, pub: dev.pub, locked: kc.lockDevice(pass, dev.priv), kem: { pub: kem.pub, locked: kc.lockDevice(pass, kem.priv) } });
   vault.save(v);
-  await startHolder({ key, sign: null });
+  await startHolder({ key, sign: null, dev: { priv: dev.priv, kem: kem.priv } });
 }
 
 // A new passphrase, typed twice. On a terminal it is read there; started
@@ -158,10 +165,12 @@ async function newPassphrase() {
 // Bring this machine into a vault that lives on a hub: ask to be let in, show
 // the code the operator compares on a machine that is already in, and wait.
 async function joinVault(url, id, pass) {
-  const dev = kc.newDevice(); const s = sync.newSigner();
+  const dev = kc.newDevice(); const s = sync.newSigner(); const kem = kc.newKem();
   const devId = c.randomBytes(4).toString('hex');
   let r;
-  try { r = await sync.call(url, 'POST', '/v1/vault/' + id + '/join', { id: devId, name: os.hostname(), pub: dev.pub, sign: s.pub }); }
+  // The ML-KEM key goes signed by the signing key, which the code below covers.
+  const ask1 = { id: devId, name: os.hostname(), pub: dev.pub, sign: s.pub, kem: kem.pub, kemSig: sync.signKem(s.priv, kem.pub) };
+  try { r = await sync.call(url, 'POST', '/v1/vault/' + id + '/join', ask1); }
   catch (e) { die('the hub did not answer at ' + url); }
   if (r.status !== 202) die('the hub refused: ' + (r.data.error || r.status));
   const code = sync.joinCode(dev.pub, s.pub);
@@ -180,13 +189,13 @@ async function joinVault(url, id, pass) {
     const mine = (g.data.devices || {})[devId];
     if (!mine) continue;
     let key; let body;
-    try { key = kc.unwrapWithDevice(dev.priv, dev.pub, mine.wrap); body = sync.unpack(key, id, g.data.blob); }
+    try { key = kc.unwrapWithDevice(dev.priv, dev.pub, mine.wrap, kem.priv, kem.pub); body = sync.unpack(key, id, g.data.blob); }
     catch (_) { die('the hub handed over a vault this machine cannot open; nothing was stored'); }
     const v = Object.assign(vault.emptyVault(key), body, { id, devices: g.data.devices, rev: g.data.rev });
-    vault.saveDevice({ v: 1, id: devId, pub: dev.pub, locked: kc.lockDevice(pass, dev.priv), sign: { pub: s.pub, box: kc.seal(key, s.priv, 'keyhold/sign/v1') } });
+    vault.saveDevice({ v: 1, id: devId, pub: dev.pub, locked: kc.lockDevice(pass, dev.priv), kem: { pub: kem.pub, locked: kc.lockDevice(pass, kem.priv) }, sign: { pub: s.pub, box: kc.seal(key, s.priv, 'keyhold/sign/v1') } });
     vault.save(v);
     vault.saveHub({ url });
-    await startHolder({ key, sign: s.priv });
+    await startHolder({ key, sign: s.priv, dev: { priv: dev.priv, kem: kem.priv } });
     console.log('this machine is in: ' + Object.keys(v.keys).length + ' keys');
     // The window that showed the code may still be open; it must not keep
     // this command alive once the machine is in.
@@ -290,6 +299,7 @@ const cmds = {
     if (r.hub) console.log('hub: ' + r.hub + (r.sync ? (r.sync.ok ? '  in step (' + r.sync.at + ')' : '  not in step: ' + r.sync.error) : ''));
     else console.log('hub: none, this vault lives on this machine only');
     if (r.stale) console.log('the code on disk is newer than what is running: keyhold reload');
+    if (r.quantum) console.log('vault key sealed to this machine with ' + r.quantum.sealed + '; machines with an ML-KEM key: ' + r.quantum.ready + ' of ' + r.quantum.devices);
   },
 
   async list(argv) {
@@ -480,7 +490,7 @@ const cmds = {
 
   async devices() {
     const r = await must({ op: 'devices' });
-    for (const d of r.devices) console.log(d.id + '  ' + (d.name || '') + (d.here ? '  (this machine)' : '') + '  ' + (d.added || ''));
+    for (const d of r.devices) console.log(d.id + '  ' + (d.name || '') + (d.here ? '  (this machine)' : '') + '  ' + (d.added || '') + '  ' + d.sealed + (d.kem ? '' : ', no ML-KEM key yet'));
   },
 
   // The form the operator gets a link to when an agent on a machine with no
@@ -500,6 +510,13 @@ const cmds = {
   async sync() {
     const r = await must({ op: 'sync' });
     console.log(r.sync.ok ? 'in step, version ' + r.sync.rev : 'not in step: ' + r.sync.error);
+  },
+
+  async rotate() {
+    const r = await granted({ op: 'rotate' });
+    console.log('new vault key: ' + r.checked + ' of ' + r.values + ' values sealed again and checked the same');
+    console.log('sealed with X25519 and ML-KEM to: ' + r.devices.join(', '));
+    if (r.sync) console.log(r.sync.ok ? 'the hub has it; the other machines take it at their next sync' : 'the hub has not taken it yet: ' + r.sync.error);
   },
 
   async mcp() { require('../mcp/server.js').serve(); },
