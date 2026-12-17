@@ -1,6 +1,6 @@
 {
   "name": "keyhold",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "Keys an agent can use and never read: an encrypted key-value vault with an MCP door",
   "license": "MIT",
   "bin": { "keyhold": "bin/keyhold.js" },

@@ -9,8 +9,9 @@ names a key and a request. keyhold attaches the key, sends the request and
 returns the answer with every stored value masked. The value never enters the
 agent's context, its commands or its files.
 
-Node 24.7 or newer (for ML-KEM in `node:crypto`), no dependencies. Developed on Linux; macOS is supported
-through `pinentry-mac` and is less tested.
+Node 24.7 or newer (for ML-KEM in `node:crypto`), no dependencies. Developed on
+Linux; macOS is supported through `pinentry-mac` and is less tested. What
+changed between versions: [CHANGELOG.md](CHANGELOG.md).
 
 ## How it holds
 
@@ -147,6 +148,7 @@ keyhold hub http://hub.example:8787 [TOKEN]   # on the first machine
 keyhold join http://hub.example:8787 VAULT_ID  # on a new machine: it shows a code
 keyhold approve CODE                           # on a machine that is already in
 keyhold devices | sync | forget DEVICE_ID
+keyhold rotate                                 # a new vault key, for every machine
 ```
 
 The holder syncs at start, after every change and every five minutes. To run
@@ -224,6 +226,11 @@ test/               node --test
 - A key that an agent made with more access than the scope it wrote on the
   card. keyhold tells the operator about every such key, and the operator can
   retire it.
+- A copy of the hub taken before a vault moved to the hybrid wrap. It holds
+  the old vault key wrapped with X25519 alone, and the values as they were
+  then. `keyhold rotate` protects everything after it. A value that was in
+  such a copy, and that will still be valid in ten years, is replaced at its
+  service.
 
 ## License
 
