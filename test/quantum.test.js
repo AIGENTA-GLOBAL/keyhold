@@ -108,6 +108,19 @@ test('merge: a device is updated only by a later copy of the same device', () =>
   assert.deepStrictEqual(sync.merge(hereLater, { keys: {}, devices: { aaaaaaaa: older } }).devices.aaaaaaaa, later, 'nor an older copy');
 });
 
+test('two machines that sealed the same card again under a new key agree on one copy, instead of pushing for ever', () => {
+  const oldKey = kc.newVaultKey(); const newKey = kc.newVaultKey();
+  const v = filledVault(oldKey);
+  // each machine rekeys its own copy: same values, same `changed`, different boxes
+  const a = Object.assign({ id: v.id, devices: {} }, { keys: vault.rekeyCards(oldKey, newKey, v.keys) });
+  const b = Object.assign({ id: v.id, devices: {} }, { keys: vault.rekeyCards(oldKey, newKey, v.keys) });
+  assert.ok(!sync.same(a, b), 'the two copies differ as text');
+  const onA = sync.merge(a, b); const onB = sync.merge(b, a);
+  assert.ok(sync.same(onA, onB), 'both machines settle on the same copy');
+  assert.ok(sync.same(sync.merge(onA, onB), onA), 'and a further sync changes nothing, so nothing is pushed');
+  for (const name of Object.keys(VALUES)) assert.strictEqual(vault.openCard(newKey, name, onA.keys[name]), VALUES[name]);
+});
+
 test('a joining machine\'s ML-KEM key counts only when its signing key signed it', () => {
   const s = sync.newSigner(); const k = kc.newKem(); const hubs = kc.newKem();
   const sig = sync.signKem(s.priv, k.pub);
