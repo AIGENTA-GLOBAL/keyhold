@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.1 (2026-12-18)
+
+### Fixed
+
+- **Machines kept pushing after `keyhold rotate`.** After a new vault key,
+  every machine seals its cards again. The values are the same and so is
+  their `changed` stamp, but the sealed boxes differ, because the same value
+  sealed twice never looks the same. On such a tie each machine kept its own
+  copy and pushed it at every sync, so the hub version kept climbing. Values
+  were never at risk. A tie is now settled by the text of the two copies, the
+  same way on every machine, and a further sync pushes nothing.
+
+Every machine needs 1.1.1 for the pushing to stop. After `git pull`, run
+`keyhold reload`. It asks for no passphrase.
+
 ## 1.1.0 (2026-12-18)
 
 The vault key is now sealed against "harvest now, decrypt later".
